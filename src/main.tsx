@@ -13,7 +13,23 @@ function App(){
  const [overlayActive,setOverlayActive]=useState(false);
  useEffect(()=>{if(panel)setOverlayActive(true)},[panel]);
  useEffect(()=>{let active=true;setLoading(true);loadData(place).then(d=>{if(active){setData(d);setLoading(false)}});return()=>{active=false}},[place]);
- useEffect(()=>{if(tab!=='观星气候')return;setClimate(null);const year=new Date().getFullYear()-1;fetch(`https://archive-api.open-meteo.com/v1/archive?latitude=${place.lat}&longitude=${place.lon}&start_date=${year}-01-01&end_date=${year}-12-31&daily=cloud_cover_mean&timezone=auto`).then(r=>{if(!r.ok)throw Error();return r.json()}).then(d=>{const sums=Array(12).fill(0),counts=Array(12).fill(0);d.daily.time.forEach((t:string,i:number)=>{const m=+t.slice(5,7)-1,v=d.daily.cloud_cover_mean[i];if(v!=null){sums[m]+=v;counts[m]++}});setClimate(sums.map((s,i)=>counts[i]?s/counts[i]:0))}).catch(()=>setClimate([]))},[tab,place]);
+ useEffect(()=>{
+  if(tab!=='观星气候')return;
+  let active=true;
+  const controller=new AbortController();
+  setClimate(null);
+  const year=new Date().getFullYear()-1;
+  fetch(`https://archive-api.open-meteo.com/v1/archive?latitude=${place.lat}&longitude=${place.lon}&start_date=${year}-01-01&end_date=${year}-12-31&daily=cloud_cover_mean&timezone=auto`,{signal:controller.signal})
+   .then(r=>{if(!r.ok)throw Error();return r.json()})
+   .then(d=>{
+    if(!active)return;
+    const sums=Array(12).fill(0),counts=Array(12).fill(0);
+    d.daily.time.forEach((t:string,i:number)=>{const m=+t.slice(5,7)-1,v=d.daily.cloud_cover_mean[i];if(v!=null){sums[m]+=v;counts[m]++}});
+    setClimate(sums.map((s,i)=>counts[i]?s/counts[i]:0));
+   })
+   .catch(()=>{if(active)setClimate([])});
+  return()=>{active=false;controller.abort()};
+ },[tab,place]);
  const now=new Date();const arr=data?.[model]||[];const current=arr.reduce<Hour|null>((best,h)=>!best||Math.abs(h.time.getTime()-Date.now())<Math.abs(best.time.getTime()-Date.now())?h:best,null);const nights=useMemo(()=>data?[data.ec,data.icon].map(a=>[0,1,2].map(i=>nightHours(a,i))):[[],[]],[data]);const selectedNight=nightHours(arr,night);const displayHours=selectedNight.length?selectedNight:arr.slice(0,13);const avg=(hs:Hour[])=>hs.length?Math.round(hs.reduce((s,h)=>s+score(h,place,bortle),0)/hs.length):0;const heroHour=selectedHour||(night>0?selectedNight[0]:current)||current;const mainScore=selectedHour?score(selectedHour,place,bortle):night>0&&selectedNight.length?avg(selectedNight):current?score(current,place,bortle):0;const moonDate=selectedHour?.time||(night>0&&selectedNight[0]?.time)||now;const moonNow=moon(moonDate,place);const sunDate=new Date();sunDate.setDate(sunDate.getDate()+(sunPage===1?1:0));const times=sunTimes(sunDate,place);const sunrise=times[2],sunset=times[3];const near=(date?:Date)=>arr.reduce<Hour|null>((b,h)=>!date?b:!b||Math.abs(h.time.getTime()-date.getTime())<Math.abs(b.time.getTime()-date.getTime())?h:b,null);const glow=(h:Hour|null)=>h?Math.round(Math.max(0,Math.min(100,100-Math.abs(h.high-50)*1.2-h.low*.55-Math.max(0,h.humidity-75)*.3))):0;const morningGlow=glow(near(sunrise)),eveningGlow=glow(near(sunset));const best=selectedNight.filter(h=>score(h,place,bortle)>=65);const moonRise=A.SearchRiseSet(A.Body.Moon,observer(place),1,moonDate,1.5)?.date,moonSet=A.SearchRiseSet(A.Body.Moon,observer(place),-1,moonDate,1.5)?.date;
  const runs:Hour[][]=[];best.forEach(h=>{const last=runs[runs.length-1];if(last&&h.time.getTime()-last[last.length-1].time.getTime()===3600000)last.push(h);else runs.push([h])});const longest=runs.sort((a,b)=>b.length-a.length)[0];const recommend=longest?`${fmt(longest[0].time)}–${fmt(new Date(longest[longest.length-1].time.getTime()+3600000))} 较适合观星`:'无建议时段';
  const citySearch=async()=>{if(!query.trim())return;try{const r=await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=8&language=zh&format=json`);const j=await r.json();setCities(j.results||[])}catch{setCities([])}};
