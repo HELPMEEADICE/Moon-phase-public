@@ -37,3 +37,7 @@ button{transition:transform .2s cubic-bezier(.2,.8,.2,1),opacity .2s ease}button
 
 .weather-temp b>.rolling-number{display:inline}
 .matrix-cell>div:not(.bar){display:flex;align-items:baseline;gap:5px;justify-content:center}
+
+.climate-chart i.partial{opacity:.55;background:repeating-linear-gradient(135deg,#a99bff 0 3px,#6c6ab8 3px 6px)}
+.climate-coverage{overflow-wrap:anywhere;margin:0 0 10px}
+.climate-coverage p{margin:3px 0}

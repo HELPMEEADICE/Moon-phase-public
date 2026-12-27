@@ -6,10 +6,11 @@ import * as A from 'astronomy-engine';
 import {MapPin,Camera,Sparkles,ChevronRight,ArrowUpRight,Info,Layers,Wind,Search,LocateFixed,CloudSun,CloudMoon,Sun,Moon,CloudRain,LoaderCircle} from 'lucide-react';
 import {Place,Hour,Data,defaultPlace,loadData,moon,observer,sunTimes,fmt,score,grade,color,weather,dayLabel,lunar,nightHours} from './data';
 import {Sheet,MapView,SkyView,MoonArt} from './Overlays';
+import {aggregateClimate, type ClimateYear} from './climate';
 import './style.css';
 
 function App(){
- const [place,setPlace]=useState<Place>(defaultPlace),[data,setData]=useState<Data|null>(null),[loading,setLoading]=useState(true),[model,setModel]=useState<'ec'|'icon'>('ec'),[night,setNight]=useState(0),[tab,setTab]=useState('小时预报'),[panel,setPanel]=useState(''),[bortle,setBortle]=useState(5),[sunPage,setSunPage]=useState(0),[cloudView,setCloudView]=useState(false),[selectedHour,setSelectedHour]=useState<Hour|null>(null),[query,setQuery]=useState(''),[cities,setCities]=useState<any[]>([]),[aiText,setAiText]=useState(''),[apiKey,setApiKey]=useState(localStorage.getItem('sky-api-key')||''),[apiUrl,setApiUrl]=useState(localStorage.getItem('sky-api-url')||'https://api.openai.com/v1/chat/completions'),[apiModel,setApiModel]=useState(localStorage.getItem('sky-api-model')||'gpt-4o-mini'),[climate,setClimate]=useState<number[]|null>(null);
+ const [place,setPlace]=useState<Place>(defaultPlace),[data,setData]=useState<Data|null>(null),[loading,setLoading]=useState(true),[model,setModel]=useState<'ec'|'icon'>('ec'),[night,setNight]=useState(0),[tab,setTab]=useState('小时预报'),[panel,setPanel]=useState(''),[bortle,setBortle]=useState(5),[sunPage,setSunPage]=useState(0),[cloudView,setCloudView]=useState(false),[selectedHour,setSelectedHour]=useState<Hour|null>(null),[query,setQuery]=useState(''),[cities,setCities]=useState<any[]>([]),[aiText,setAiText]=useState(''),[apiKey,setApiKey]=useState(localStorage.getItem('sky-api-key')||''),[apiUrl,setApiUrl]=useState(localStorage.getItem('sky-api-url')||'https://api.openai.com/v1/chat/completions'),[apiModel,setApiModel]=useState(localStorage.getItem('sky-api-model')||'gpt-4o-mini'),[climate,setClimate]=useState<ClimateYear|'error'|null>(null);
  const [overlayActive,setOverlayActive]=useState(false);
  useEffect(()=>{if(panel)setOverlayActive(true)},[panel]);
  useEffect(()=>{let active=true;setLoading(true);loadData(place).then(d=>{if(active){setData(d);setLoading(false)}});return()=>{active=false}},[place]);
@@ -23,11 +24,9 @@ function App(){
    .then(r=>{if(!r.ok)throw Error();return r.json()})
    .then(d=>{
     if(!active)return;
-    const sums=Array(12).fill(0),counts=Array(12).fill(0);
-    d.daily.time.forEach((t:string,i:number)=>{const m=+t.slice(5,7)-1,v=d.daily.cloud_cover_mean[i];if(v!=null){sums[m]+=v;counts[m]++}});
-    setClimate(sums.map((s,i)=>counts[i]?s/counts[i]:0));
+    setClimate(aggregateClimate(year,d.daily));
    })
-   .catch(()=>{if(active)setClimate([])});
+   .catch(()=>{if(active)setClimate('error')});
   return()=>{active=false;controller.abort()};
  },[tab,place]);
  const now=new Date();const arr=data?.[model]||[];const current=arr.reduce<Hour|null>((best,h)=>!best||Math.abs(h.time.getTime()-Date.now())<Math.abs(best.time.getTime()-Date.now())?h:best,null);const nights=useMemo(()=>data?[data.ec,data.icon].map(a=>[0,1,2].map(i=>nightHours(a,i))):[[],[]],[data]);const selectedNight=nightHours(arr,night);const displayHours=selectedNight.length?selectedNight:arr.slice(0,13);const avg=(hs:Hour[])=>hs.length?Math.round(hs.reduce((s,h)=>s+score(h,place,bortle),0)/hs.length):0;const heroHour=selectedHour||(night>0?selectedNight[0]:current)||current;const mainScore=selectedHour?score(selectedHour,place,bortle):night>0&&selectedNight.length?avg(selectedNight):current?score(current,place,bortle):0;const moonDate=selectedHour?.time||(night>0&&selectedNight[0]?.time)||now;const moonNow=moon(moonDate,place);const sunDate=new Date();sunDate.setDate(sunDate.getDate()+(sunPage===1?1:0));const times=sunTimes(sunDate,place);const sunrise=times[2],sunset=times[3];const near=(date?:Date)=>arr.reduce<Hour|null>((b,h)=>!date?b:!b||Math.abs(h.time.getTime()-date.getTime())<Math.abs(b.time.getTime()-date.getTime())?h:b,null);const glow=(h:Hour|null)=>h?Math.round(Math.max(0,Math.min(100,100-Math.abs(h.high-50)*1.2-h.low*.55-Math.max(0,h.humidity-75)*.3))):0;const morningGlow=glow(near(sunrise)),eveningGlow=glow(near(sunset));const best=selectedNight.filter(h=>score(h,place,bortle)>=65);const moonRise=A.SearchRiseSet(A.Body.Moon,observer(place),1,moonDate,1.5)?.date,moonSet=A.SearchRiseSet(A.Body.Moon,observer(place),-1,moonDate,1.5)?.date;
@@ -43,7 +42,7 @@ function App(){
  {tab==='小时预报'&&<><div className="matrix"><div className="matrix-head"><span/>{['今日夜晚','明日夜晚','2日夜晚'].map((n,i)=><button key={n} className={night===i?'selected':''} onClick={()=>{setSelectedHour(null);setNight(i)}}><MoonArt date={new Date(Date.now()+i*86400000)} place={place} small/>{n}</button>)}</div>{(['ec','icon'] as const).map((m,mi)=><div className={'matrix-row '+(model===m?'model-active':'')} key={m}><button className="model-name" onClick={()=>{setSelectedHour(null);setModel(m)}}><i className={model===m?'checked':''}/><span><b>{m==='ec'?'EC':'ICON'}</b><small>{m==='ec'?'主模型':'参考'}</small></span></button>{[0,1,2].map(i=>{const v=avg(nights[mi][i]||[]);return <button className={'matrix-cell '+(model===m&&night===i?'chosen':'')} key={i} onClick={()=>{setSelectedHour(null);setModel(m);setNight(i)}}>{model===m&&night===i&&<motion.span className="matrix-indicator" layoutId="matrix-selection" transition={{type:'spring',stiffness:370,damping:34}}/>}<div style={{color:color(v)}}><b>{v?<RollingNumber value={v}/>: '--'}</b><span>{v?grade(v):'暂无'}</span></div><div className="bar"><motion.i initial={{scaleX:0}} animate={{scaleX:v/100}} transition={{type:'spring',stiffness:100,damping:19}} style={{background:color(v)}}/></div></button>})}</div>)}</div><div className="hour-header"><span>日期</span><b>{displayHours[0]?.time.getDate()}日 <small>周{'日一二三四五六'[displayHours[0]?.time.getDay()||0]}　{displayHours[0]?lunar(displayHours[0].time):''}</small></b><button onClick={()=>setCloudView(!cloudView)} className={cloudView?'on':''}><Layers size={15}/> 云层·云海</button></div><div className="hour-table"><div className="row-labels">{['时间','天气','观星指数','总云量',...(cloudView?['高云','中云','低云','估算云底']:[]),'温度 / 露点','湿度','风速','视宁 / 透明'].map(x=><div key={x}>{x}</div>)}</div><div className="hours-scroll" key={`${model}-${night}`}>{displayHours.map((h,i)=>{const s=score(h,place,bortle);return <button className="hour-col" style={{animationDelay:`${Math.min(i,12)*35}ms`}} key={h.time.toISOString()} onClick={()=>{setSelectedHour(h);setPanel('hour')}}><div><span className="hour-chip" style={{background:color(s)}}>{i===0&&night===0&&h.time.getHours()===now.getHours()?'现在':String(h.time.getHours()).padStart(2,'0')}</span></div><div className="hour-weather">{iconFor(h)}</div><div style={{color:color(s)}}>{s}</div><div>{Math.round(h.cloud)}%</div>{cloudView&&<><div>{Math.round(h.high)}%</div><div>{Math.round(h.mid)}%</div><div>{Math.round(h.low)}%</div><div>{Math.max(0,Math.round((h.temp-h.dew)*125))}m</div></>}<div>{Math.round(h.temp)}° / {Math.round(h.dew)}°</div><div>{Math.round(h.humidity)}%</div><div>{Math.round(h.wind)}</div><div>{h.wind<10?'良':'中'} / {h.visibility>15000?'良':'中'}</div></button>})}</div></div><p className="fineprint">视宁度、透明度及云底高度为经验估算 · 点击小时查看详情</p></>}
  {tab==='晴天钟'&&<div className="clock-panel"><h3>未来 72 小时晴天钟</h3><p>颜色越明亮，条件越适合观测</p><div className="clock-scroll"><div className="clock-grid">{['时间','云量','视宁度','透明度','湿度','风速','温度'].map((label,row)=><React.Fragment key={label}><b>{label}</b><div className="clock-cells">{arr.slice(0,72).map((h,i)=>{const values=[0,100-h.cloud,100-Math.min(100,h.wind*4),Math.min(100,h.visibility/250),100-h.humidity,100-Math.min(100,h.wind*4),Math.max(0,100-Math.abs(h.temp-12)*3)];return <button key={i} title={`${fmt(h.time)} ${label}`} style={{background:row===0?'transparent':color(values[row]),opacity:row===0?1:.82}} onClick={()=>{setSelectedHour(h);setPanel('hour')}}>{row===0&&i%6===0?h.time.getHours():''}</button>})}</div></React.Fragment>)}</div></div><div className="legend">条件较差 <i style={{background:'#ee5b69'}}/><i style={{background:'#ec895a'}}/><i style={{background:'#ead172'}}/><i style={{background:'#61dca8'}}/> 条件较好</div><p>视宁度和透明度为风速、能见度的经验近似。</p></div>}
  {tab==='15日预报'&&<div className="daily-list"><div className="list-heading">未来 15 天 <small>夜间综合条件</small></div>{Array.from({length:15},(_,i)=>{const d=new Date();d.setDate(d.getDate()+i);const hs=nightHours(data?.ec||[],i);const v=avg(hs);return <button key={i} onClick={()=>{setNight(Math.min(i,2));if(i<3)setTab('小时预报');else if(hs[0]){setSelectedHour(hs[0]);setPanel('hour')}}}><span>{i===0?'今天':`${d.getMonth()+1}/${d.getDate()}`} <small>周{'日一二三四五六'[d.getDay()]}</small></span><MoonArt date={d} place={place} small/><span style={{color:color(v)}}>{v||'--'} {v?grade(v):'暂无'}</span><span>云 {hs.length?Math.round(hs.reduce((a,h)=>a+h.cloud,0)/hs.length):'--'}%</span><b>{hs.length?`${Math.round(Math.min(...hs.map(h=>h.temp)))}° / ${Math.round(Math.max(...hs.map(h=>h.temp)))}°`:'--'}</b></button>})}</div>}
- {tab==='观星气候'&&<div className="climate"><h3>{place.name} · 全年观星气候</h3><p>基于上一完整自然年的日平均云量，晴朗比例为估算值。</p>{climate===null?<p>正在读取历史气象数据…</p>:climate.length===0?<p>历史气象数据暂不可用，请检查网络后重新打开。</p>:<><div className="climate-chart">{climate.map((v,i)=><div key={i} title={`${i+1}月 平均云量 ${Math.round(v)}%`}><span>{Math.round(100-v)}%</span><i style={{height:`${Math.max(5,100-v)}%`}}/><small>{i+1}月</small></div>)}</div><div className="climate-summary">✦ 推荐季节：{climate.map((v,i)=>({v,i})).sort((a,b)=>a.v-b.v).slice(0,3).map(x=>`${x.i+1}月`).join('、')}<br/><small>柱高为 100% − 平均云量，并非实测晴夜率。</small></div></>}</div>}
+ {tab==='观星气候'&&<ClimatePanel place={place.name} climate={climate}/>}
  </LayoutGroup></section><footer>STARRY NIGHT　·　仰望，发现更多<br/><span>天气：Open-Meteo · 天文：Astronomy Engine</span>{data?.demo&&<b>当前部分天气为离线演示数据</b>}{data?.airDemo&&<b>空气质量为离线演示数据</b>}</footer>
  <AnimatePresence onExitComplete={()=>setOverlayActive(false)}>
  {panel==='city'&&<Sheet key="city" title="选择观测地点" close={()=>setPanel('')}><div className="sheet-content"><p>当前位置：{place.name}　{place.lat.toFixed(2)}°, {place.lon.toFixed(2)}°</p><button className="wide-button" onClick={locate}><LocateFixed size={18}/> 使用浏览器定位</button><div className="search"><Search size={18}/><input placeholder="搜索城市（支持拼音或英文）" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.key==='Enter'&&citySearch()}/><button onClick={citySearch}>搜索</button></div>{cities.map((c:any)=><button className="city-result" key={c.id} onClick={()=>{setPlace({name:c.name,lat:c.latitude,lon:c.longitude});setPanel('')}}>{c.name} <small>{c.admin1} {c.country}</small><ChevronRight size={16}/></button>)}<div className="quick-cities">{[{name:'北京',lat:39.9042,lon:116.4074},defaultPlace,{name:'广州',lat:23.1291,lon:113.2644},{name:'成都',lat:30.5728,lon:104.0668}].map(p=><button key={p.name} onClick={()=>{setPlace(p);setPanel('')}}>{p.name}</button>)}</div></div></Sheet>}
@@ -56,6 +55,38 @@ function App(){
  {panel==='ai'&&<Sheet key="ai" title="✦ AI 最佳观星时机" close={()=>setPanel('')}><div className="sheet-content ai-content"><div className="ai-badge">✦ {apiKey?'自定义 AI 分析':'本地智能分析'} · {place.name}</div><div className="ai-report">{aiText||<LoaderCircle className="spin"/>}</div><button className="wide-button" onClick={()=>setPanel('settings')}>配置 OpenAI 兼容接口</button></div></Sheet>}
  {panel==='settings'&&<Sheet key="settings" title="AI 接口设置" close={()=>setPanel('ai')}><div className="sheet-content settings"><p>密钥仅保存在此浏览器。请求会直接发送至你配置的服务地址。</p><label>接口地址<input value={apiUrl} onChange={e=>setApiUrl(e.target.value)}/></label><label>模型名称<input value={apiModel} onChange={e=>setApiModel(e.target.value)}/></label><label>API Key<input type="password" value={apiKey} onChange={e=>setApiKey(e.target.value)} placeholder="留空使用本地规则"/></label><button className="primary" onClick={()=>{localStorage.setItem('sky-api-key',apiKey);localStorage.setItem('sky-api-url',apiUrl);localStorage.setItem('sky-api-model',apiModel);setPanel('ai')}}>保存并分析</button></div></Sheet>}
  </AnimatePresence></main>
+}
+
+function ClimatePanel({place,climate}:{place:string;climate:ClimateYear|'error'|null}){
+ const ready=climate!==null&&climate!=='error'?climate:null;
+ const months=ready?.months??[];
+ const missing=months.filter(m=>m.meanCloud===null);
+ const partial=months.filter(m=>m.validDays>0&&m.validDays<m.expectedDays);
+ const recommended=months
+  .flatMap(m=>m.meanCloud!==null&&m.validDays===m.expectedDays?[{month:m.month,cloud:m.meanCloud}]:[])
+  .sort((a,b)=>a.cloud-b.cloud).slice(0,3);
+ return <div className="climate">
+  <h3>{place} · 全年观星气候</h3>
+  <p>{ready?`统计区间：${ready.year}年1月1日–12月31日。`:'基于上一自然年。'} 晴朗比例为日平均云量的估算值。</p>
+  {climate===null?<p>正在读取历史气象数据…</p>:climate==='error'?<p>历史气象数据暂不可用，请检查网络后重新打开。</p>:<>
+   <div className="climate-chart">{months.map(m=>{
+    const clear=m.meanCloud===null?null:100-m.meanCloud;
+    const coverage=`${m.validDays}/${m.expectedDays}天`;
+    return <div key={m.month} title={`${m.month}月 ${m.meanCloud===null?'暂无数据':`平均云量 ${Math.round(m.meanCloud)}%`}（${coverage}）`}>
+     <span>{clear===null?'—':`${Math.round(clear)}%`}</span>
+     {clear!==null&&<i className={m.validDays<m.expectedDays?'partial':''} style={{height:`${Math.max(5,clear)}%`}}/>}
+     <small>{m.month}月</small>
+    </div>
+   })}</div>
+   {(missing.length>0||partial.length>0)&&<div className="climate-coverage">
+    {missing.length>0&&<p>暂无数据：{missing.map(m=>`${m.month}月`).join('、')}</p>}
+    {partial.length>0&&<p>部分覆盖：{partial.map(m=>`${m.month}月（${m.validDays}/${m.expectedDays}天）`).join('、')}</p>}
+   </div>}
+   <div className="climate-summary">✦ 推荐季节：{recommended.length?recommended.map(m=>`${m.month}月`).join('、'):'完整月份不足，暂无推荐'}<br/>
+    <small>仅完整月份参与推荐。柱高为 100% − 平均云量，并非实测晴夜率。</small>
+   </div>
+  </>}
+ </div>
 }
 
 createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user"><App/></MotionConfig>);

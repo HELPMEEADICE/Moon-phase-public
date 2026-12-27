@@ -65,7 +65,7 @@ internal val appFont=FontFamily(Font(R.font.dm_sans))
 private val bg=Color(0xff0b0c14);private val card=Color(0xff191a2f);private val ink=Color(0xfff1f1fa);private val muted=Color(0xffa4a6ba);private val purple=Color(0xffa394ff)
 internal fun scoreColor(v:Int)=Color(when {v>=80->0xff61dca8;v>=65->0xffa7d579;v>=55->0xffead172;v>=40->0xffec895a;else->0xffee5b69})
 private val tabs=listOf("小时预报","晴天钟","15日预报","观星气候")
-data class Ui(val place:Place=Shanghai,val forecast:Forecast=Forecast(demoHours(),demoHours(1),true,true),val loading:Boolean=true,val model:Int=0,val night:Int=0,val tab:Int=0,val panel:String="",val bortle:Int=5,val selected:Hour?=null,val clouds:Boolean=false,val sunPage:Int=0,val climate:List<Double>?=null,val climateFailed:Boolean=false,val cities:List<Place> = emptyList())
+data class Ui(val place:Place=Shanghai,val forecast:Forecast=Forecast(demoHours(),demoHours(1),true,true),val loading:Boolean=true,val model:Int=0,val night:Int=0,val tab:Int=0,val panel:String="",val bortle:Int=5,val selected:Hour?=null,val clouds:Boolean=false,val sunPage:Int=0,val climate:ClimateYear?=null,val climateFailed:Boolean=false,val cities:List<Place> = emptyList())
 class SkyViewModel:ViewModel(){private val _state=MutableStateFlow(Ui());val state=_state.asStateFlow();private var loadJob:Job?=null
  init{load(Shanghai)}
  fun update(f:(Ui)->Ui){_state.update(f)}
@@ -97,8 +97,41 @@ private fun recommend(hours:List<Hour>,s:Ui):String{val good=hours.filter{score(
 @Composable private fun ForecastPanel(s:Ui,arr:List<Hour>,vm:SkyViewModel){Shell(delayMs=160) {ForecastTabs(s.tab,{vm.selectTab(it)},{vm.update{it.copy(panel="info")}});when(s.tab){0->{ForecastMatrix(s,vm);val hs=nightHours(arr,s.night).ifEmpty{arr.take(13)};Row(Modifier.fillMaxWidth().background(Color(0xff141626)).padding(horizontal=12.dp,vertical=8.dp),horizontalArrangement=Arrangement.SpaceBetween){Txt(hs.firstOrNull()?.time?.let{"${it.monthValue}月${it.dayOfMonth}日  ${lunar(it.toLocalDate())}"}?:"日期",11);Txt("云层·云海 ${if(s.clouds)"✓" else ""}",11,Color(0xffcbe8dc),Modifier.pressable{vm.update{it.copy(clouds=!it.clouds)}})};Row(Modifier.fillMaxWidth()){val labels=listOf("时间","天气","观星指数","总云量")+(if(s.clouds)listOf("高云","中云","低云","估算云底") else emptyList())+listOf("温度 / 露点","湿度","风速","视宁 / 透明");Column(Modifier.width(65.dp)){labels.forEach{Txt(it,10,muted,Modifier.height(33.dp).fillMaxWidth().wrapContentHeight(),align=TextAlign.Center)}};key(s.model,s.night){Row(Modifier.horizontalScroll(rememberScrollState())){hs.forEach{h->val v=score(h,s.place,s.bortle);val values=listOf("%02d".format(h.time.hour),if(h.cloud>30)"☁" else "☾","$v","${h.cloud.roundToInt()}%")+(if(s.clouds)listOf("${h.high.roundToInt()}%","${h.mid.roundToInt()}%","${h.low.roundToInt()}%","${max(0.0,(h.temp-h.dew)*125).roundToInt()}m") else emptyList())+listOf("${h.temp.roundToInt()}°/${h.dew.roundToInt()}°","${h.humidity.roundToInt()}%","${h.wind.roundToInt()}","${if(h.wind<10)"良" else "中"}/${if(h.visibility>15000)"良" else "中"}");Column(Modifier.width(38.dp).columnEntrance(hs.indexOf(h)).pressable{vm.update{it.copy(selected=h,panel="hour")}},horizontalAlignment=Alignment.CenterHorizontally){values.forEachIndexed{i,vv->Box(Modifier.height(33.dp).fillMaxWidth(),contentAlignment=Alignment.Center){when(i){0->Txt(vv,11,Color(0xff151521),Modifier.background(scoreColor(v),RoundedCornerShape(4.dp)).padding(horizontal=5.dp,vertical=5.dp),bold=true);1->AppIcon(if(h.code>=51)"rain" else if(h.cloud>30)"cloud" else if(h.time.hour in 6..17)"sun" else "moon",Modifier.size(19.dp),Color(0xffaab2bd));else->Txt(vv,10,if(i==2)scoreColor(v) else ink)}}}}}}}};Txt("视宁度、透明度及云底高度为经验估算 · 点击小时查看详情",9,muted,Modifier.padding(12.dp))}
  1->{Column(Modifier.padding(16.dp)){Txt("未来 72 小时晴天钟",15,bold=true);Txt("颜色越明亮，条件越适合观测",10,muted);Spacer(Modifier.height(12.dp));Row {Column{listOf("时间","云量","视宁度","透明度","湿度","风速","温度").forEach{Txt(it,10,muted,Modifier.height(19.dp))}};Column(Modifier.horizontalScroll(rememberScrollState())){(0..6).forEach{row->Row {arr.take(72).forEachIndexed{i,h->val vals=listOf(0.0,100-h.cloud,100-min(100.0,h.wind*4),min(100.0,h.visibility/250),100-h.humidity,100-min(100.0,h.wind*4),max(0.0,100-abs(h.temp-12)*3));Box(Modifier.padding(1.dp).size(13.dp).background(if(row==0)Color.Transparent else scoreColor(vals[row].roundToInt())).pressable{vm.update{it.copy(selected=h,panel="hour")}},contentAlignment=Alignment.Center){if(row==0&&i%6==0)Txt("${h.time.hour}",8,muted)}}}}}};Txt("条件较差  🟥 🟧 🟨 🟩  条件较好",10,muted,Modifier.padding(top=10.dp))}}
  2->{Column(Modifier.padding(16.dp)){Txt("未来 15 天  夜间综合条件",14,bold=true);(0..14).forEach{i->val hs=nightHours(s.forecast.ec,i);val v=avg(hs,s.place,s.bortle);Row(Modifier.fillMaxWidth().pressable{if(i<3)vm.update{it.copy(tab=0,night=i,selected=null)}else hs.firstOrNull()?.let{h->vm.update{it.copy(selected=h,panel="hour")}}}.padding(vertical=10.dp),horizontalArrangement=Arrangement.SpaceBetween){Txt(if(i==0)"今天" else "${LocalDate.now().plusDays(i.toLong()).monthValue}/${LocalDate.now().plusDays(i.toLong()).dayOfMonth}",11);Txt("☾",11);Txt(if(hs.isEmpty())"--" else "$v ${grade(v)}",11,scoreColor(v));Txt(if(hs.isEmpty())"云 --" else "云 ${hs.map{it.cloud}.average().roundToInt()}%",11,muted);Txt(if(hs.isEmpty())"--" else "${hs.minOf{it.temp}.roundToInt()}° / ${hs.maxOf{it.temp}.roundToInt()}°",11)}}}}
- else->{Column(Modifier.padding(17.dp)){Txt("${s.place.name} · 全年观星气候",15,bold=true);Txt("基于上一完整自然年的日平均云量，晴朗比例为估算值。",10,muted);if(s.climate==null)Txt(if(s.climateFailed)"历史气象数据暂不可用，请检查网络后重新打开。" else "正在读取历史气象数据…",12,muted,Modifier.padding(vertical=20.dp)) else {Row(Modifier.fillMaxWidth().height(150.dp),verticalAlignment=Alignment.Bottom){s.climate.forEachIndexed{i,v->Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){Txt("${(100-v).roundToInt()}%",8,muted);Spacer(Modifier.width(14.dp).height(((100-v).coerceIn(5.0,100.0)).dp).background(Brush.verticalGradient(listOf(purple,Color(0xff6c6ab8))),RoundedCornerShape(topStart=4.dp,topEnd=4.dp)));Txt("${i+1}月",8,muted)}}};val best=s.climate.withIndex().sortedBy{it.value}.take(3).joinToString("、"){"${it.index+1}月"};Txt("✦ 推荐季节：$best\n柱高为 100% − 平均云量，并非实测晴夜率。",11,muted,Modifier.padding(top=16.dp))}}}
+ else->{ClimatePanel(s)}
  }} }
+
+
+@Composable private fun ClimatePanel(s:Ui){
+    val climate=s.climate
+    Column(Modifier.padding(17.dp)){
+        Txt("${s.place.name} · 全年观星气候",15,bold=true)
+        Txt((climate?.let{"统计区间：${it.year}年1月1日–12月31日。"}?:"基于上一自然年。")+" 晴朗比例为日平均云量的估算值。",10,muted)
+        if(climate==null){
+            Txt(if(s.climateFailed)"历史气象数据暂不可用，请检查网络后重新打开。" else "正在读取历史气象数据…",12,muted,Modifier.padding(vertical=20.dp))
+        }else{
+            Row(Modifier.fillMaxWidth().height(150.dp),verticalAlignment=Alignment.Bottom){
+                climate.months.forEach{m->
+                    val clear=m.meanCloud?.let{100-it}
+                    Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
+                        Txt(clear?.let{"${it.roundToInt()}%"}?:"—",8,muted)
+                        if(clear!=null){
+                            val alpha=if(m.validDays<m.expectedDays).55f else 1f
+                            Spacer(Modifier.width(14.dp).height(clear.coerceIn(5.0,100.0).dp)
+                                .background(Brush.verticalGradient(listOf(purple.copy(alpha=alpha),Color(0xff6c6ab8).copy(alpha=alpha))),RoundedCornerShape(topStart=4.dp,topEnd=4.dp)))
+                        }
+                        Txt("${m.month}月",8,muted)
+                    }
+                }
+            }
+            val missing=climate.months.filter{it.meanCloud==null}
+            val partial=climate.months.filter{it.validDays>0&&it.validDays<it.expectedDays}
+            if(missing.isNotEmpty())Txt("暂无数据："+missing.joinToString("、"){"${it.month}月"},10,muted,Modifier.padding(top=4.dp))
+            if(partial.isNotEmpty())Txt("部分覆盖："+partial.joinToString("、"){"${it.month}月（${it.validDays}/${it.expectedDays}天）"},10,muted,Modifier.padding(top=4.dp))
+            val best=climate.recommendedMonths().joinToString("、"){"${it}月"}.ifEmpty{"完整月份不足，暂无推荐"}
+            Txt("✦ 推荐季节：$best\n仅完整月份参与推荐。柱高为 100% − 平均云量，并非实测晴夜率。",11,muted,Modifier.padding(top=16.dp))
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun Panels(s:Ui,current:Hour,vm:SkyViewModel,onLocate:()->Unit){val close={vm.update{it.copy(panel="")}};val title=when(s.panel){"city"->"选择观测地点";"pollution"->"光污染与波特尔等级";"air"->"空气质量";"weather"->"此刻气象详情";"hour"->s.selected?.time?.let{"${it.monthValue}月${it.dayOfMonth}日周${"日一二三四五六"[it.dayOfWeek.value%7]} ${fmt(it)}"}?:"逐小时详情";"info"->"观星指数说明";"ai"->"AI 最佳观星时机";"ai-settings"->"AI 服务设置";"map"->"观星指数地图";"sunmap"->"火烧云地图";"sky"->"实时星空识别";else->"详情"};if(s.panel=="map"||s.panel=="sunmap"||s.panel=="sky"){FullScreen(s,current,vm,title,close);return};ModalBottomSheet(onDismissRequest=close,containerColor=Color(0xff1b1d32),contentColor=ink){Column(Modifier.fillMaxWidth().heightIn(max=680.dp).verticalScroll(rememberScrollState()).padding(horizontal=18.dp).padding(bottom=36.dp)){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Txt(title,16,bold=true);Txt("✕",20,muted,Modifier.pressable{close()})};Spacer(Modifier.height(18.dp));when(s.panel){"city"->{CityContent(s,vm,onLocate,close)}
