@@ -25,3 +25,14 @@ python tests/climate-race.py
 
 An installed Chromium executable can also be supplied with
 `--chromium-path /path/to/chromium`, or the development URL with `--url`.
+
+The selected-night report regression uses the same server and Chromium setup:
+
+```sh
+python tests/night-report.py
+```
+
+It fixes the browser time in Shanghai and mocks weather and the optional AI
+endpoint; no external AI service or real API key is required. Cases cover
+tomorrow versus today, aligned and disjoint model hours, missing forecasts,
+and the exact report sent to the custom API.
